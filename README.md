@@ -164,7 +164,9 @@ names, or the Git remote of the working directory. The command runs in the
 Context whose authorization detail field matches that owner. A command that
 names no repository, such as `git commit` or `gh auth status`, uses the
 default Context. When no Context covers the owner, `exec` stops before running
-the command and names the owner and the next step.
+the command and names the owner and the next step. When the tool integration
+advertises a `newContextUrl`, such as the GitHub App's install page, the error
+names that URL as where the controller adds the owner's Context.
 
 Generic HTTP operations address registered Resource Servers by Toolbox name,
 for example `realmroot toolbox get github/repos/realmroot/cli`. Toolbox resolves

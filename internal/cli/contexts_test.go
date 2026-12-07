@@ -172,7 +172,8 @@ func TestResolveExecContextUsesTheContextThatCoversTheCommandTarget(t *testing.T
 	if err := service.StoreContext(server.ResourceURL, []map[string]any{personal.AuthorizationDetail}); err != nil {
 		t.Fatal(err)
 	}
-	selector := &catalog.ContextSelector{Target: "repository_owner", AuthorizationDetailField: "account_login"}
+	selector := &catalog.ToolIntegration{ID: "gh", Executables: []string{"gh"}, Protocol: "github-http",
+		ContextSelector: &catalog.ContextSelector{Target: "repository_owner", AuthorizationDetailField: "account_login"}}
 	app := &App{}
 
 	selected, err := app.resolveExecContext(service, server, details, "", selector, "BonaySoft")
@@ -180,7 +181,7 @@ func TestResolveExecContextUsesTheContextThatCoversTheCommandTarget(t *testing.T
 		t.Fatalf("target Context = %#v, %v", selected, err)
 	}
 	for name, target := range map[string]struct {
-		selector *catalog.ContextSelector
+		selector *catalog.ToolIntegration
 		value    string
 	}{"no target": {selector, ""}, "no selector": {nil, "bonaysoft"}} {
 		selected, err := app.resolveExecContext(service, server, details, "", target.selector, target.value)
@@ -197,6 +198,13 @@ func TestResolveExecContextUsesTheContextThatCoversTheCommandTarget(t *testing.T
 	want := `no github Context covers repository owner "someone"; connect it in Realmroot Connections: https://id.example.com/connections, or choose another Context with --context <context-id> (list them with ` + "`realmroot toolbox github context`)"
 	if err == nil || err.Error() != want {
 		t.Fatalf("unmatched error = %v, want %s", err, want)
+	}
+	advertised := *selector
+	advertised.NewContextURL = "https://github.com/apps/realmroot/installations/new"
+	_, err = app.resolveExecContext(service, server, details, "", &advertised, "torvalds")
+	want = `no github Context covers repository owner "torvalds"; ask the controller to add it at https://github.com/apps/realmroot/installations/new, then run the command again, or choose another Context with --context <context-id> (list them with ` + "`realmroot toolbox github context`)"
+	if err == nil || err.Error() != want {
+		t.Fatalf("unmatched error with a new Context URL = %v, want %s", err, want)
 	}
 	_, err = app.resolveExecContext(service, server, details, "", selector, "wakatoken")
 	want = `the github Context "wakatoken" covers repository owner "wakatoken", but the Agent has no authority in it; request it with ` + "`realmroot agent request --resource-server github --context ctx_waka --scope <scope>`"

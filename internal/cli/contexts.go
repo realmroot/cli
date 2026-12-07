@@ -282,12 +282,13 @@ func scopeNames(scopes []string) string {
 }
 
 // resolveExecContext selects the Context for a native command. Without --context, a
-// command whose target the Resource Server's Context selector can match runs in the
+// command whose target the integration's Context selector can match runs in the
 // Context that covers that target; any other command uses the default Context.
-func (a *App) resolveExecContext(service *agent.Service, server catalog.ResourceServer, details []catalog.AuthorizationDetail, contextID string, selector *catalog.ContextSelector, target string) ([]map[string]any, error) {
-	if contextID != "" || selector == nil || target == "" || len(details) == 0 {
+func (a *App) resolveExecContext(service *agent.Service, server catalog.ResourceServer, details []catalog.AuthorizationDetail, contextID string, integration *catalog.ToolIntegration, target string) ([]map[string]any, error) {
+	if contextID != "" || integration == nil || target == "" || len(details) == 0 {
 		return a.resolveContext(service, server, details, contextID)
 	}
+	selector := integration.ContextSelector
 	targetName := strings.ReplaceAll(selector.Target, "_", " ")
 	var matches []catalog.AuthorizationDetail
 	for _, detail := range details {
@@ -297,6 +298,10 @@ func (a *App) resolveExecContext(service *agent.Service, server catalog.Resource
 	}
 	switch len(matches) {
 	case 0:
+		if integration.NewContextURL != "" {
+			return nil, fmt.Errorf("no %s Context covers %s %q; ask the controller to add it at %s, then run the command again, or choose another Context with --context <context-id> (list them with `realmroot toolbox %s context`)",
+				server.CommandName, targetName, target, integration.NewContextURL, server.CommandName)
+		}
 		return nil, fmt.Errorf("no %s Context covers %s %q; connect it in Realmroot Connections: %s/connections, or choose another Context with --context <context-id> (list them with `realmroot toolbox %s context`)",
 			server.CommandName, targetName, target, service.Origin(), server.CommandName)
 	case 1:

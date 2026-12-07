@@ -166,8 +166,8 @@ func (a *App) execCommand() *cobra.Command {
 				return err
 			}
 			observability.LogDuration(logger, observability.LevelTrace, "authorization_context.discover", phaseStartedAt, "resource_server", server.CommandName)
-			selector, target := execution.CommandTarget(integrations, args, "")
-			selected, err := a.resolveExecContext(service, server, details, options.context, selector, target)
+			integration, target := execution.CommandTarget(integrations, args, "")
+			selected, err := a.resolveExecContext(service, server, details, options.context, integration, target)
 			if err != nil {
 				result = "error"
 				return err

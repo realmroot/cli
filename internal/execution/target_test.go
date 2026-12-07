@@ -70,7 +70,7 @@ func TestCommandTargetFindsTheRepositoryOwnerOfGitAndGitHubCLICommands(t *testin
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			got, value := CommandTarget(githubIntegrations(selector), test.command, repository)
-			if got != selector || value != test.want {
+			if got == nil || got.ContextSelector != selector || value != test.want {
 				t.Fatalf("CommandTarget(%v) = %v, %q; want %q", test.command, got, value, test.want)
 			}
 		})
@@ -105,8 +105,8 @@ func TestCommandTargetIsEmptyWithoutAnAdvertisedSelector(t *testing.T) {
 		githubIntegrations(nil),
 		githubIntegrations(&catalog.ContextSelector{Target: "unknown_target", AuthorizationDetailField: "account_login"}),
 	} {
-		if selector, owner := CommandTarget(integrations, []string{"git", "push"}, repository); selector != nil || owner != "" {
-			t.Fatalf("CommandTarget = %v, %q", selector, owner)
+		if integration, owner := CommandTarget(integrations, []string{"git", "push"}, repository); integration != nil || owner != "" {
+			t.Fatalf("CommandTarget = %v, %q", integration, owner)
 		}
 	}
 }

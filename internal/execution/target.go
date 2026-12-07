@@ -16,19 +16,20 @@ const TargetRepositoryOwner = "repository_owner"
 
 const githubHost = "github.com"
 
-// CommandTarget returns the value the integration's Context selector matches
-// against, or "" when the command names no target and the default Context applies.
-// dir is the working directory of the command; "" means the current one.
-func CommandTarget(integrations []catalog.ToolIntegration, command []string, dir string) (*catalog.ContextSelector, string) {
+// CommandTarget returns the integration whose Context selector applies to the command
+// and the value that selector matches against, or "" when the command names no target
+// and the default Context applies. dir is the working directory of the command; ""
+// means the current one.
+func CommandTarget(integrations []catalog.ToolIntegration, command []string, dir string) (*catalog.ToolIntegration, string) {
 	integration, ok := matchIntegration(integrations, command)
 	if !ok || integration.ContextSelector == nil || integration.ContextSelector.Target != TargetRepositoryOwner {
 		return nil, ""
 	}
 	switch integration.Protocol {
 	case "git-smart-http":
-		return integration.ContextSelector, gitRepositoryOwner(command[1:], dir)
+		return &integration, gitRepositoryOwner(command[1:], dir)
 	case "github-http":
-		return integration.ContextSelector, ghRepositoryOwner(command[1:], dir)
+		return &integration, ghRepositoryOwner(command[1:], dir)
 	default:
 		return nil, ""
 	}
