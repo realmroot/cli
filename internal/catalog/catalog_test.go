@@ -59,12 +59,17 @@ func TestToolIntegrationsReadsAndValidatesContextSelectors(t *testing.T) {
 	// [spec: cli/native-tool-target-context]
 	t.Parallel()
 	for name, test := range map[string]struct {
-		selector string
-		wantErr  bool
+		selector      string
+		newContextURL string
+		wantErr       bool
 	}{
 		"advertised": {selector: `,"contextSelector":{"target":"repository_owner","authorizationDetailField":"account_login"}`},
 		"absent":     {},
 		"incomplete": {selector: `,"contextSelector":{"target":"repository_owner"}`, wantErr: true},
+		"new Context URL": {selector: `,"contextSelector":{"target":"repository_owner","authorizationDetailField":"account_login"},"newContextUrl":"https://github.com/apps/realmroot/installations/new"`,
+			newContextURL: "https://github.com/apps/realmroot/installations/new"},
+		"relative new Context URL":   {selector: `,"newContextUrl":"/installations/new"`, wantErr: true},
+		"plain HTTP new Context URL": {selector: `,"newContextUrl":"http://github.com/apps/realmroot/installations/new"`, wantErr: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -92,6 +97,9 @@ func TestToolIntegrationsReadsAndValidatesContextSelectors(t *testing.T) {
 				t.Fatal(err)
 			}
 			selector := integrations[0].ContextSelector
+			if integrations[0].NewContextURL != test.newContextURL {
+				t.Fatalf("new Context URL = %q", integrations[0].NewContextURL)
+			}
 			if test.selector == "" && selector != nil || test.selector != "" && (selector == nil || *selector != ContextSelector{Target: "repository_owner", AuthorizationDetailField: "account_login"}) {
 				t.Fatalf("Context selector = %#v", selector)
 			}

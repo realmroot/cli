@@ -56,6 +56,9 @@ type ToolIntegration struct {
 	Executables     []string         `json:"executables"`
 	Protocol        string           `json:"protocol"`
 	ContextSelector *ContextSelector `json:"contextSelector,omitempty"`
+	// NewContextURL is where a controller adds a Context the connection does not
+	// cover yet, such as installing a provider App on another account.
+	NewContextURL string `json:"newContextUrl,omitempty"`
 }
 
 // ContextSelector says which Context a native command runs in: the Context whose
@@ -245,11 +248,17 @@ func (c *Client) ToolIntegrations(ctx context.Context, server ResourceServer) ([
 	for _, integration := range document.ToolIntegrations {
 		selector := integration.ContextSelector
 		if integration.ID == "" || integration.Protocol == "" || len(integration.Executables) == 0 ||
-			selector != nil && (selector.Target == "" || selector.AuthorizationDetailField == "") {
+			selector != nil && (selector.Target == "" || selector.AuthorizationDetailField == "") ||
+			integration.NewContextURL != "" && !absoluteHTTPSURL(integration.NewContextURL) {
 			return nil, fmt.Errorf("Resource Server %q advertises an invalid native tool integration", server.CommandName)
 		}
 	}
 	return document.ToolIntegrations, nil
+}
+
+func absoluteHTTPSURL(value string) bool {
+	parsed, err := url.Parse(value)
+	return err == nil && parsed.Scheme == "https" && parsed.Host != ""
 }
 
 func (c *Client) AgentSkills(ctx context.Context, server ResourceServer) (AgentSkillsIndex, error) {
