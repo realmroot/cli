@@ -280,3 +280,48 @@ func scopeNames(scopes []string) string {
 	}
 	return strings.Join(scopes, ", ")
 }
+
+// resolveExecContext selects the Context for a native command. Without --context, a
+// command whose target the Resource Server's Context selector can match runs in the
+// Context that covers that target; any other command uses the default Context.
+func (a *App) resolveExecContext(service *agent.Service, server catalog.ResourceServer, details []catalog.AuthorizationDetail, contextID string, selector *catalog.ContextSelector, target string) ([]map[string]any, error) {
+	if contextID != "" || selector == nil || target == "" || len(details) == 0 {
+		return a.resolveContext(service, server, details, contextID)
+	}
+	targetName := strings.ReplaceAll(selector.Target, "_", " ")
+	var matches []catalog.AuthorizationDetail
+	for _, detail := range details {
+		if value, ok := detail.AuthorizationDetail[selector.AuthorizationDetailField].(string); ok && strings.EqualFold(value, target) {
+			matches = append(matches, detail)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return nil, fmt.Errorf("no %s Context covers %s %q; connect it in Realmroot Connections: %s/connections, or choose another Context with --context <context-id> (list them with `realmroot toolbox %s context`)",
+			server.CommandName, targetName, target, service.Origin(), server.CommandName)
+	case 1:
+		match := matches[0]
+		if len(match.AuthorizedScopes) == 0 {
+			return nil, fmt.Errorf("the %s Context %q covers %s %q, but the Agent has no authority in it; request it with `realmroot agent request --resource-server %s --context %s --scope <scope>`",
+				server.CommandName, match.Name, targetName, target, server.CommandName, contextSelectorValue(match))
+		}
+		return []map[string]any{match.AuthorizationDetail}, nil
+	default:
+		if selected, err := service.SelectedContext(server.ResourceURL); err == nil {
+			for _, match := range matches {
+				if sameDetails(match.AuthorizationDetail, selected) {
+					return selected, nil
+				}
+			}
+		}
+		return nil, fmt.Errorf("several %s Contexts cover %s %q; choose one with --context <context-id> (list them with `realmroot toolbox %s context`)",
+			server.CommandName, targetName, target, server.CommandName)
+	}
+}
+
+func contextSelectorValue(detail catalog.AuthorizationDetail) string {
+	if detail.ID != "" {
+		return detail.ID
+	}
+	return detail.Name
+}

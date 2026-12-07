@@ -55,6 +55,50 @@ func TestToolIntegrationsDistinguishesMissingCapability(t *testing.T) {
 	}
 }
 
+func TestToolIntegrationsReadsAndValidatesContextSelectors(t *testing.T) {
+	// [spec: cli/native-tool-target-context]
+	t.Parallel()
+	for name, test := range map[string]struct {
+		selector string
+		wantErr  bool
+	}{
+		"advertised": {selector: `,"contextSelector":{"target":"repository_owner","authorizationDetailField":"account_login"}`},
+		"absent":     {},
+		"incomplete": {selector: `,"contextSelector":{"target":"repository_owner"}`, wantErr: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
+				response.Header().Set("content-type", "application/json")
+				_, _ = fmt.Fprintf(response, `{"toolIntegrations":[{"id":"gh","executables":["gh"],"protocol":"github-http"%s}]}`, test.selector)
+			}))
+			defer server.Close()
+			service, err := agent.NewService(server.URL, server.Client())
+			if err != nil {
+				t.Fatal(err)
+			}
+			client, err := New(service, server.Client())
+			if err != nil {
+				t.Fatal(err)
+			}
+			integrations, err := client.ToolIntegrations(context.Background(), ResourceServer{CommandName: "github", ResourceURL: server.URL})
+			if test.wantErr {
+				if err == nil {
+					t.Fatal("incomplete Context selector was accepted")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			selector := integrations[0].ContextSelector
+			if test.selector == "" && selector != nil || test.selector != "" && (selector == nil || *selector != ContextSelector{Target: "repository_owner", AuthorizationDetailField: "account_login"}) {
+				t.Fatalf("Context selector = %#v", selector)
+			}
+		})
+	}
+}
+
 func TestToolIntegrationsTreatsNonJSONResourceAsMissingCapability(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {

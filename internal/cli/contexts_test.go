@@ -153,3 +153,54 @@ func TestOverviewMarksOnlySelectedLegacyContext(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveExecContextUsesTheContextThatCoversTheCommandTarget(t *testing.T) {
+	// [spec: cli/native-tool-target-context]
+	t.Setenv("REALMROOT_STATE_DIR", t.TempDir())
+	service, err := agent.NewService("https://id.example.com", http.DefaultClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := catalog.ResourceServer{CommandName: "github", ResourceURL: "https://api.example.com", ConnectionStatus: "connected"}
+	personal := catalog.AuthorizationDetail{Name: "saltbo", AuthorizedScopes: []string{"contents:write"},
+		AuthorizationDetail: map[string]any{"type": "installation", "installation_id": "1", "account_login": "saltbo"}}
+	organization := catalog.AuthorizationDetail{Name: "bonaysoft", AuthorizedScopes: []string{"contents:write"},
+		AuthorizationDetail: map[string]any{"type": "installation", "installation_id": "2", "account_login": "bonaysoft"}}
+	ungranted := catalog.AuthorizationDetail{ID: "ctx_waka", Name: "wakatoken",
+		AuthorizationDetail: map[string]any{"type": "installation", "installation_id": "3", "account_login": "wakatoken"}}
+	details := []catalog.AuthorizationDetail{personal, organization, ungranted}
+	if err := service.StoreContext(server.ResourceURL, []map[string]any{personal.AuthorizationDetail}); err != nil {
+		t.Fatal(err)
+	}
+	selector := &catalog.ContextSelector{Target: "repository_owner", AuthorizationDetailField: "account_login"}
+	app := &App{}
+
+	selected, err := app.resolveExecContext(service, server, details, "", selector, "BonaySoft")
+	if err != nil || !sameDetails(organization.AuthorizationDetail, selected) {
+		t.Fatalf("target Context = %#v, %v", selected, err)
+	}
+	for name, target := range map[string]struct {
+		selector *catalog.ContextSelector
+		value    string
+	}{"no target": {selector, ""}, "no selector": {nil, "bonaysoft"}} {
+		selected, err := app.resolveExecContext(service, server, details, "", target.selector, target.value)
+		if err != nil || !sameDetails(personal.AuthorizationDetail, selected) {
+			t.Fatalf("%s: default Context = %#v, %v", name, selected, err)
+		}
+	}
+	selected, err = app.resolveExecContext(service, server, details, "saltbo", selector, "bonaysoft")
+	if err != nil || !sameDetails(personal.AuthorizationDetail, selected) {
+		t.Fatalf("--context override = %#v, %v", selected, err)
+	}
+
+	_, err = app.resolveExecContext(service, server, details, "", selector, "someone")
+	want := `no github Context covers repository owner "someone"; connect it in Realmroot Connections: https://id.example.com/connections, or choose another Context with --context <context-id> (list them with ` + "`realmroot toolbox github context`)"
+	if err == nil || err.Error() != want {
+		t.Fatalf("unmatched error = %v, want %s", err, want)
+	}
+	_, err = app.resolveExecContext(service, server, details, "", selector, "wakatoken")
+	want = `the github Context "wakatoken" covers repository owner "wakatoken", but the Agent has no authority in it; request it with ` + "`realmroot agent request --resource-server github --context ctx_waka --scope <scope>`"
+	if err == nil || err.Error() != want {
+		t.Fatalf("ungranted error = %v, want %s", err, want)
+	}
+}

@@ -163,6 +163,20 @@ Feature: Realmroot Toolbox command line
     Then GitHub API, GraphQL, clone, fetch, pull, and push traffic is routed through the GitHub Resource Server
     And local commits derive stable name and email from the immutable Agent username without changing global Git configuration
 
+  @journey:native-tool-target-context @entrypoint:exec
+  Scenario: Select the Context that covers the native command's target
+    Given the Agent has authority in several GitHub Contexts and one of them is the default
+    And GitHub advertises that a native command's repository owner selects the Context whose authorization detail field names that owner
+    When the Agent runs "realmroot exec github" without "--context" for a repository in a non-default Context
+    Then the command uses the Context that covers the repository owner
+    And the owner comes from "-R owner/repo", the "repos/{owner}/{repo}" API path, the remote a Git network command names, or the working directory's Git remote
+    When the command names no repository, or Git does not contact a remote
+    Then the command uses the default Context
+    When no published Context covers the repository owner
+    Then Toolbox does not run the command
+    And the error names the owner and directs the controller to Realmroot Connections, and "--context" still overrides the selection
+    But a Resource Server that advertises no Context selector keeps using the default Context
+
   @journey:cloudflare-native-tool @entrypoint:exec
   Scenario: Use Cloudflare CLIs as the stable Agent
     Given Cloudflare advertises Wrangler and cf integrations

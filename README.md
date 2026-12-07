@@ -156,6 +156,16 @@ default. `exec` uses all already-approved authority in that Context so opaque
 native protocols such as GraphQL work without exposing scope-selection or
 credential-selection internals. It never requests or expands authority.
 
+Without `--context`, `exec` chooses the Context from the command's target
+when the Resource Server's tool integration advertises a `contextSelector`.
+For GitHub, the target is the repository owner. It comes from `-R owner/repo`,
+a `repos/{owner}/{repo}` API path, the remote that a Git network command
+names, or the Git remote of the working directory. The command runs in the
+Context whose authorization detail field matches that owner. A command that
+names no repository, such as `git commit` or `gh auth status`, uses the
+default Context. When no Context covers the owner, `exec` stops before running
+the command and names the owner and the next step.
+
 Generic HTTP operations address registered Resource Servers by Toolbox name,
 for example `realmroot toolbox get github/repos/realmroot/cli`. Toolbox resolves
 the deployment URL and selects operation authority without exposing either to
