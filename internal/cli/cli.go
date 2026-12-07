@@ -306,7 +306,7 @@ func (a *App) requestCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			details, err := a.resolveContext(agentService, server, contexts, contextID)
+			details, err := a.resolveRequestContext(agentService, server, contexts, contextID)
 			if err != nil {
 				return err
 			}
@@ -329,7 +329,7 @@ func (a *App) requestCommand() *cobra.Command {
 	}
 	command.Flags().StringVar(&resourceServer, "resource-server", "", "Toolbox Resource Server name, such as github or platform")
 	command.Flags().StringArrayVar(&scopes, "scope", nil, "exact published scope to request (repeatable)")
-	command.Flags().StringVar(&contextID, "context", "", "Resource Server Context ID for this request")
+	command.Flags().StringVar(&contextID, "context", "", "Resource Server Context ID for this request; a Context not connected yet is named for the controller to connect")
 	command.Flags().StringVar(&reason, "reason", "", "controller-facing reason for the request")
 	command.Flags().BoolVar(&handoff, "handoff", false, "hand the approval URL to a remote controller without opening a browser or waiting")
 	return command

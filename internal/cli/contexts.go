@@ -183,6 +183,35 @@ func (a *App) resolveContext(service *agent.Service, server catalog.ResourceServ
 	}
 }
 
+// resolveRequestContext resolves the Context of an access request. A Context the
+// catalog does not publish yet is sent as an RFC 9396 "identifier" of the Resource
+// Server's authorization detail type, so the controller approval can connect it.
+func (a *App) resolveRequestContext(service *agent.Service, server catalog.ResourceServer, details []catalog.AuthorizationDetail, contextID string) ([]map[string]any, error) {
+	selected, err := a.resolveContext(service, server, details, contextID)
+	var unavailable contextUnavailableError
+	if !errors.As(err, &unavailable) {
+		return selected, err
+	}
+	detail, ok := contextHint(server, contextID)
+	if !ok {
+		return nil, err
+	}
+	return []map[string]any{detail}, nil
+}
+
+// contextHint names a Context by its RFC 9396 "identifier" when the Resource Server
+// advertises exactly one authorization detail type.
+func contextHint(server catalog.ResourceServer, identifier string) (map[string]any, bool) {
+	if len(server.AuthorizationDetails) != 1 {
+		return nil, false
+	}
+	typeName, ok := server.AuthorizationDetails[0]["type"].(string)
+	if !ok || typeName == "" {
+		return nil, false
+	}
+	return map[string]any{"type": typeName, "identifier": identifier}, true
+}
+
 func disconnectedAuthorizationDetails(server catalog.ResourceServer) []map[string]any {
 	if server.ConnectionStatus != "not_connected" {
 		return nil
@@ -298,6 +327,10 @@ func (a *App) resolveExecContext(service *agent.Service, server catalog.Resource
 	}
 	switch len(matches) {
 	case 0:
+		if _, ok := contextHint(server, target); ok {
+			return nil, fmt.Errorf("no %s Context covers %s %q; request access in it with `realmroot agent request --resource-server %s --context %s --scope <scope> --reason <reason>`, which asks the controller to connect it in one approval, or choose another Context with --context <context-id> (list them with `realmroot toolbox %s context`)",
+				server.CommandName, targetName, target, server.CommandName, target, server.CommandName)
+		}
 		if integration.NewContextURL != "" {
 			return nil, fmt.Errorf("no %s Context covers %s %q; ask the controller to add it at %s, then run the command again, or choose another Context with --context <context-id> (list them with `realmroot toolbox %s context`)",
 				server.CommandName, targetName, target, integration.NewContextURL, server.CommandName)
