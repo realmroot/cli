@@ -116,11 +116,13 @@ Feature: Realmroot Toolbox command line
     And the same URL continues through account connection, Context selection, and Permission approval
 
   @journey:missing-context-guidance @entrypoint:agent-request
-  Scenario: A Context ID must already exist
-    Given the requested Context ID is not published by the Resource Server
-    When the Agent requests Resource access with that Context ID
-    Then Toolbox does not create an access request
-    And directs the controller to Realmroot Connections to connect or update it manually
+  Scenario: Request access in a Context the connection does not cover yet
+    Given the requested Context is not published by the Resource Server
+    And the Resource Server advertises its authorization detail type
+    When the Agent requests Resource access with that Context
+    Then Toolbox creates the access request with an RFC 9396 authorization detail of that type whose "identifier" is the requested Context, without interpreting it
+    And the controller approval connects or installs that Context before it grants the request
+    But a Resource Server that advertises no authorization detail type gets no request, and the controller is directed to Realmroot Connections
 
   @journey:direct-resource-operation @entrypoint:toolbox-operation
   Scenario: Invoke an OpenAPI-generated Resource operation
@@ -184,8 +186,9 @@ Feature: Realmroot Toolbox command line
     Then the command uses the default Context
     When no published Context covers the repository owner
     Then Toolbox does not run the command
-    And the error names the owner and, when the tool integration advertises a "newContextUrl", names that URL as where the controller adds the owner's Context
-    And without that URL it directs the controller to Realmroot Connections, and "--context" still overrides the selection
+    And the error names the owner and, when the Resource Server advertises its authorization detail type, tells the Agent to request access with that owner as "--context", which opens one approval that connects or installs it
+    And otherwise, when the tool integration advertises a "newContextUrl", it names that URL as where the controller adds the owner's Context
+    And without either it directs the controller to Realmroot Connections, and "--context" still overrides the selection
     But a Resource Server that advertises no Context selector keeps using the default Context
 
   @journey:cloudflare-native-tool @entrypoint:exec

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"reflect"
 	"testing"
 
 	"github.com/realmroot/cli/internal/agent"
@@ -80,6 +81,39 @@ func TestResolveContextGuidesAMissingContextIDToConnections(t *testing.T) {
 	want := `Context ID "ctx_missing" is not available; connect or update it in Realmroot Connections: https://id.example.com/connections`
 	if err.Error() != want {
 		t.Fatalf("error = %q, want %q", err, want)
+	}
+}
+
+func TestResolveRequestContextNamesAnUncoveredContextForTheController(t *testing.T) {
+	// [spec: cli/missing-context-guidance]
+	t.Setenv("REALMROOT_STATE_DIR", t.TempDir())
+	service, err := agent.NewService("https://id.example.com", http.DefaultClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	existing := []catalog.AuthorizationDetail{{
+		ID: "ctx_existing", Name: "existing-org", AuthorizationDetail: map[string]any{"type": "installation", "installation_id": "701"},
+	}}
+	server := catalog.ResourceServer{
+		CommandName: "github", ResourceURL: "https://api.example.com", ConnectionStatus: "connected",
+		AuthorizationDetails: []map[string]any{{"type": "installation"}},
+	}
+
+	selected, err := (&App{}).resolveRequestContext(service, server, existing, "eslsoft")
+	want := []map[string]any{{"type": "installation", "identifier": "eslsoft"}}
+	if err != nil || !reflect.DeepEqual(selected, want) {
+		t.Fatalf("selected=%#v err=%v, want %#v", selected, err, want)
+	}
+	selected, err = (&App{}).resolveRequestContext(service, server, existing, "ctx_existing")
+	if err != nil || !sameDetails(existing[0].AuthorizationDetail, selected) {
+		t.Fatalf("published Context = %#v, %v", selected, err)
+	}
+
+	server.AuthorizationDetails = nil
+	selected, err = (&App{}).resolveRequestContext(service, server, existing, "eslsoft")
+	wantErr := `Context ID "eslsoft" is not available; connect or update it in Realmroot Connections: https://id.example.com/connections`
+	if selected != nil || err == nil || err.Error() != wantErr {
+		t.Fatalf("without a type: selected=%#v err=%v", selected, err)
 	}
 }
 
@@ -205,6 +239,13 @@ func TestResolveExecContextUsesTheContextThatCoversTheCommandTarget(t *testing.T
 	want = `no github Context covers repository owner "torvalds"; ask the controller to add it at https://github.com/apps/realmroot/installations/new, then run the command again, or choose another Context with --context <context-id> (list them with ` + "`realmroot toolbox github context`)"
 	if err == nil || err.Error() != want {
 		t.Fatalf("unmatched error with a new Context URL = %v, want %s", err, want)
+	}
+	typed := server
+	typed.AuthorizationDetails = []map[string]any{{"type": "installation"}}
+	_, err = app.resolveExecContext(service, typed, details, "", &advertised, "someone")
+	want = `no github Context covers repository owner "someone"; request access in it with ` + "`realmroot agent request --resource-server github --context someone --scope <scope> --reason <reason>`" + `, which asks the controller to connect it in one approval, or choose another Context with --context <context-id> (list them with ` + "`realmroot toolbox github context`)"
+	if err == nil || err.Error() != want {
+		t.Fatalf("unmatched error with a requestable type = %v, want %s", err, want)
 	}
 	_, err = app.resolveExecContext(service, server, details, "", selector, "wakatoken")
 	want = `the github Context "wakatoken" covers repository owner "wakatoken", but the Agent has no authority in it; request it with ` + "`realmroot agent request --resource-server github --context ctx_waka --scope <scope>`"

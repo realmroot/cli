@@ -156,6 +156,12 @@ default. `exec` uses all already-approved authority in that Context so opaque
 native protocols such as GraphQL work without exposing scope-selection or
 credential-selection internals. It never requests or expands authority.
 
+`agent request --context` also accepts a Context the controller has not
+connected yet, such as a GitHub organization without the App installed. When
+the catalog does not publish it, the request names it as an RFC 9396
+`identifier` of the Resource Server's authorization detail type, and the
+controller's approval connects or installs it before granting access.
+
 Without `--context`, `exec` chooses the Context from the command's target
 when the Resource Server's tool integration advertises a `contextSelector`.
 For GitHub, the target is the repository owner. It comes from `-R owner/repo`,
@@ -166,7 +172,10 @@ names no repository, such as `git commit` or `gh auth status`, uses the
 default Context. When no Context covers the owner, `exec` stops before running
 the command and names the owner and the next step. When the tool integration
 advertises a `newContextUrl`, such as the GitHub App's install page, the error
-names that URL as where the controller adds the owner's Context.
+names that URL as where the controller adds the owner's Context. When the
+Resource Server also advertises its authorization detail type, the error
+instead names the `agent request --context <owner>` command, which connects or
+installs the owner's Context in one controller approval.
 
 Generic HTTP operations address registered Resource Servers by Toolbox name,
 for example `realmroot toolbox get github/repos/realmroot/cli`. Toolbox resolves
