@@ -165,10 +165,8 @@ func contextAccountScopes(detail catalog.AuthorizationDetail, published []catalo
 }
 
 func executionScopes(details []catalog.AuthorizationDetail, selected []map[string]any, published []catalog.Scope) []string {
-	for _, detail := range details {
-		if sameDetails(detail.AuthorizationDetail, selected) {
-			return contextAccountScopes(detail, published)
-		}
+	if index := selectedContextIndex(details, selected); index >= 0 {
+		return contextAccountScopes(details[index], published)
 	}
 	result := make([]string, 0, len(published))
 	for _, scope := range published {

@@ -21,13 +21,10 @@ type existingAuthorityRequester interface {
 
 func acquireExistingAuthority(ctx context.Context, store existingAuthorityStore, requester existingAuthorityRequester, server catalog.ResourceServer, contexts []catalog.AuthorizationDetail, selected []map[string]any) error {
 	var scopes []string
-	for _, detail := range contexts {
-		if sameDetails(detail.AuthorizationDetail, selected) {
-			scopes = slices.Clone(detail.AuthorizedScopes)
-			slices.Sort(scopes)
-			scopes = slices.Compact(scopes)
-			break
-		}
+	if index := selectedContextIndex(contexts, selected); index >= 0 {
+		scopes = slices.Clone(contexts[index].AuthorizedScopes)
+		slices.Sort(scopes)
+		scopes = slices.Compact(scopes)
 	}
 	if len(scopes) == 0 {
 		return nil

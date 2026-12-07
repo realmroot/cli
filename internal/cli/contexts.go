@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -57,7 +56,8 @@ func (e contextUnavailableError) Error() string {
 
 func listContexts(details []catalog.AuthorizationDetail, selected []map[string]any, scopes ...catalog.Scope) []contextListItem {
 	result := make([]contextListItem, 0, len(details))
-	for _, detail := range details {
+	current := selectedContextIndex(details, selected)
+	for index, detail := range details {
 		kind := "resource"
 		if detail.AuthorizationDetail["type"] == "realmroot_authority" {
 			kind, _ = detail.AuthorizationDetail["authority"].(string)
@@ -71,7 +71,7 @@ func listContexts(details []catalog.AuthorizationDetail, selected []map[string]a
 		result = append(result, contextListItem{
 			Type: kind, AuthorizedScopes: append([]string{}, detail.AuthorizedScopes...), RequestableScopes: append([]string{}, detail.RequestableScopes...), UnavailableScopes: unavailable,
 			ID: detail.ID, Name: detail.Name, AccountAuthorizationStatus: detail.AccountAuthorizationStatus,
-			Current: sameDetails(detail.AuthorizationDetail, selected),
+			Current: index == current,
 		})
 	}
 	return result
@@ -79,13 +79,14 @@ func listContexts(details []catalog.AuthorizationDetail, selected []map[string]a
 
 func summarizeContexts(details []catalog.AuthorizationDetail, selected []map[string]any) []contextSummary {
 	result := make([]contextSummary, 0, len(details))
-	for _, detail := range details {
+	current := selectedContextIndex(details, selected)
+	for index, detail := range details {
 		result = append(result, contextSummary{
 			ID: detail.ID, Name: detail.Name, Description: detail.Description, Metadata: detail.Metadata,
 			AccountAuthorizationStatus: detail.AccountAuthorizationStatus,
 			AuthorizedScopes:           append([]string(nil), detail.AuthorizedScopes...),
 			RequestableScopes:          append([]string(nil), detail.RequestableScopes...),
-			Current:                    sameDetails(detail.AuthorizationDetail, selected),
+			Current:                    index == current,
 		})
 	}
 	return result
@@ -157,10 +158,8 @@ func (a *App) resolveContext(service *agent.Service, server catalog.ResourceServ
 	}
 	selected, err := service.SelectedContext(server.ResourceURL)
 	if err == nil {
-		for _, detail := range details {
-			if sameDetails(detail.AuthorizationDetail, selected) {
-				return selected, nil
-			}
+		if index := selectedContextIndex(details, selected); index >= 0 {
+			return []map[string]any{details[index].AuthorizationDetail}, nil
 		}
 		if len(details) == 0 {
 			if err := service.ClearContext(server.ResourceURL); err != nil {
@@ -240,13 +239,18 @@ func contextBySelector(details []catalog.AuthorizationDetail, selector string) (
 	return catalog.AuthorizationDetail{}, contextUnavailableError{id: selector}
 }
 
-func sameDetails(detail map[string]any, selected []map[string]any) bool {
+// selectedContextIndex returns the index of the catalog Context that the stored
+// selection describes, or -1. The catalog detail may carry members the selection
+// was stored without.
+func selectedContextIndex(details []catalog.AuthorizationDetail, selected []map[string]any) int {
 	if len(selected) != 1 {
-		return false
+		return -1
 	}
-	left, leftErr := json.Marshal(detail)
-	right, rightErr := json.Marshal(selected[0])
-	return leftErr == nil && rightErr == nil && string(left) == string(right)
+	current := make([][]map[string]any, 0, len(details))
+	for _, detail := range details {
+		current = append(current, []map[string]any{detail.AuthorizationDetail})
+	}
+	return agent.MatchCurrentDetails(current, selected)
 }
 
 func (a *App) printContexts(result contextResult) error {
@@ -346,10 +350,8 @@ func (a *App) resolveExecContext(service *agent.Service, server catalog.Resource
 		return []map[string]any{match.AuthorizationDetail}, nil
 	default:
 		if selected, err := service.SelectedContext(server.ResourceURL); err == nil {
-			for _, match := range matches {
-				if sameDetails(match.AuthorizationDetail, selected) {
-					return selected, nil
-				}
+			if index := selectedContextIndex(matches, selected); index >= 0 {
+				return []map[string]any{matches[index].AuthorizationDetail}, nil
 			}
 		}
 		return nil, fmt.Errorf("several %s Contexts cover %s %q; choose one with --context <context-id> (list them with `realmroot toolbox %s context`)",

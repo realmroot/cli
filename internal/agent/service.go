@@ -431,17 +431,29 @@ func (s *Service) BindingForAuthorizationContext(resourceIndicator string, detai
 	if err != nil {
 		return CredentialBinding{}, AuthorizationContext{}, err
 	}
-	for _, source := range sources {
-		if !sameAuthorizationDetails(source.source.AuthorizationDetails, details) {
-			continue
-		}
-		binding := bindingForSource(source)
-		return binding, AuthorizationContext{
-			AuthorizationDetails: cloneAuthorizationDetails(source.source.AuthorizationDetails),
-			Scopes:               bindingForSource(source).Scopes,
-		}, nil
+	source, ok := sourceForDetails(sources, details)
+	if !ok {
+		return CredentialBinding{}, AuthorizationContext{}, os.ErrNotExist
 	}
-	return CredentialBinding{}, AuthorizationContext{}, os.ErrNotExist
+	binding := bindingForSource(source)
+	return binding, AuthorizationContext{
+		AuthorizationDetails: cloneAuthorizationDetails(source.source.AuthorizationDetails),
+		Scopes:               binding.Scopes,
+	}, nil
+}
+
+// sourceForDetails finds the credential source whose stored authorization details
+// the current catalog details describe.
+func sourceForDetails(sources []resourceCredentialSource, details []map[string]any) (resourceCredentialSource, bool) {
+	stored := make([][]map[string]any, 0, len(sources))
+	for _, source := range sources {
+		stored = append(stored, source.source.AuthorizationDetails)
+	}
+	index := MatchStoredDetails(details, stored)
+	if index < 0 {
+		return resourceCredentialSource{}, false
+	}
+	return sources[index], true
 }
 
 func (s *Service) BindingForAuthorizationContextAllAuthority(resourceIndicator string, details []map[string]any) (CredentialBinding, error) {
@@ -449,12 +461,11 @@ func (s *Service) BindingForAuthorizationContextAllAuthority(resourceIndicator s
 	if err != nil {
 		return CredentialBinding{}, err
 	}
-	for _, source := range sources {
-		if sameAuthorizationDetails(source.source.AuthorizationDetails, details) {
-			return bindingForSource(source), nil
-		}
+	source, ok := sourceForDetails(sources, details)
+	if !ok {
+		return CredentialBinding{}, os.ErrNotExist
 	}
-	return CredentialBinding{}, os.ErrNotExist
+	return bindingForSource(source), nil
 }
 
 func (s *Service) BindingForAuthorizationContextScopeAlternatives(resourceIndicator string, details []map[string]any, alternatives [][]string) (CredentialBinding, error) {
@@ -462,17 +473,15 @@ func (s *Service) BindingForAuthorizationContextScopeAlternatives(resourceIndica
 	if err != nil {
 		return CredentialBinding{}, err
 	}
-	for _, source := range sources {
-		if !sameAuthorizationDetails(source.source.AuthorizationDetails, details) {
-			continue
-		}
-		binding := bindingForSource(source)
-		if !bindingSatisfiesAlternatives(binding, alternatives) {
-			return CredentialBinding{}, os.ErrNotExist
-		}
-		return binding, nil
+	source, ok := sourceForDetails(sources, details)
+	if !ok {
+		return CredentialBinding{}, os.ErrNotExist
 	}
-	return CredentialBinding{}, os.ErrNotExist
+	binding := bindingForSource(source)
+	if !bindingSatisfiesAlternatives(binding, alternatives) {
+		return CredentialBinding{}, os.ErrNotExist
+	}
+	return binding, nil
 }
 
 func (s *Service) BindingForReferenceScopeAlternatives(resourceIndicator, reference string, alternatives [][]string) (CredentialBinding, error) {
