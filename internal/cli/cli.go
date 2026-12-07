@@ -1122,7 +1122,7 @@ func (w *operationHelpWriter) Flush() error {
 }
 
 func appendGeneratedPaginationHelp(help string, operation restish.OperationInspection) string {
-	if operation.ID == "" || strings.Contains(help, "--no-paginate") {
+	if operation.ID == "" || operation.Method != http.MethodGet || strings.Contains(help, "--no-paginate") {
 		return help
 	}
 	if !strings.HasSuffix(help, "\n") {

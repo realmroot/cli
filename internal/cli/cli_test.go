@@ -311,6 +311,7 @@ func TestParseToolboxFlagsTranslatesPaginationControls(t *testing.T) {
 }
 
 func TestGeneratedListHelpDocumentsProductPaginationControls(t *testing.T) {
+	// [spec: cli/generated-list-pagination]
 	help := appendGeneratedPaginationHelp("Usage:\n  realmroot toolbox agent-kanban task list-tasks [flags]\n\nFlags:\n      --page-size int   items per page\n", restish.OperationInspection{
 		ID: "listTasks", Command: []string{"task", "list-tasks"}, Method: http.MethodGet,
 	})
@@ -330,6 +331,16 @@ func TestGeneratedListHelpDocumentsProductPaginationControls(t *testing.T) {
 	}
 	if strings.Contains(help, "--rsh-") {
 		t.Fatalf("help exposed internal flag:\n%s", help)
+	}
+}
+
+func TestGeneratedWriteOperationHelpOmitsPaginationControls(t *testing.T) {
+	help := "Usage:\n  realmroot toolbox agent-kanban task create-task [flags]\n"
+	got := appendGeneratedPaginationHelp(help, restish.OperationInspection{
+		ID: "createTask", Command: []string{"task", "create-task"}, Method: http.MethodPost,
+	})
+	if got != help {
+		t.Fatalf("write operation help gained pagination controls:\n%s", got)
 	}
 }
 

@@ -133,6 +133,16 @@ Feature: Realmroot Toolbox command line
     And missing authority is reported using Realmroot Resource Server and scope vocabulary
     But embedded engine profiles, credential bindings, and setup commands are never exposed
 
+  @journey:generated-list-pagination @entrypoint:toolbox-operation
+  Scenario: Discover and bound automatic pagination of a generated list operation
+    Given a generated list operation whose responses link to the next page
+    When the Agent runs the operation with "--help"
+    Then the help says that pages are followed automatically and that "--page-size" sets the size of one page
+    And it lists "--no-paginate", "--max-pages", and "--max-items" once
+    When the Agent runs the operation with "--no-paginate" or "--max-pages 1"
+    Then Toolbox returns only the first page in its normal page envelope
+    But help for an operation that is not a read does not list pagination controls
+
   @journey:generic-resource-operation @entrypoint:toolbox-http
   Scenario: Invoke a registered Resource Server by name
     Given one current cumulative credential is stored for each approved Resource Context
