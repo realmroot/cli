@@ -210,6 +210,18 @@ func (e *ExitError) Error() string {
 func (e *ExitError) ExitCode() int { return e.Code }
 
 func selectIntegration(integrations []catalog.ToolIntegration, command []string) (catalog.ToolIntegration, string, error) {
+	integration, ok := matchIntegration(integrations, command)
+	if !ok {
+		return catalog.ToolIntegration{}, "", fmt.Errorf("Resource Server does not advertise support for native command %q", filepath.Base(command[0]))
+	}
+	path, err := exec.LookPath(command[0])
+	if err != nil {
+		return catalog.ToolIntegration{}, "", fmt.Errorf("native executable %q was not found", command[0])
+	}
+	return integration, path, nil
+}
+
+func matchIntegration(integrations []catalog.ToolIntegration, command []string) (catalog.ToolIntegration, bool) {
 	executable := filepath.Base(command[0])
 	for _, integration := range integrations {
 		for _, candidate := range integration.Executables {
@@ -220,14 +232,10 @@ func selectIntegration(integrations []catalog.ToolIntegration, command []string)
 			if len(commandPrefix) == 2 && (len(command) < 2 || filepath.Base(command[1]) != commandPrefix[1]) {
 				continue
 			}
-			path, err := exec.LookPath(command[0])
-			if err != nil {
-				return catalog.ToolIntegration{}, "", fmt.Errorf("native executable %q was not found", command[0])
-			}
-			return integration, path, nil
+			return integration, true
 		}
 	}
-	return catalog.ToolIntegration{}, "", fmt.Errorf("Resource Server does not advertise support for native command %q", executable)
+	return catalog.ToolIntegration{}, false
 }
 
 func NativeCommands(integrations []catalog.ToolIntegration) []string {

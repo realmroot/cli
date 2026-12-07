@@ -52,9 +52,17 @@ type AuthorizationDetail struct {
 }
 
 type ToolIntegration struct {
-	ID          string   `json:"id"`
-	Executables []string `json:"executables"`
-	Protocol    string   `json:"protocol"`
+	ID              string           `json:"id"`
+	Executables     []string         `json:"executables"`
+	Protocol        string           `json:"protocol"`
+	ContextSelector *ContextSelector `json:"contextSelector,omitempty"`
+}
+
+// ContextSelector says which Context a native command runs in: the Context whose
+// authorization detail field equals the command's target, compared case-insensitively.
+type ContextSelector struct {
+	Target                   string `json:"target"`
+	AuthorizationDetailField string `json:"authorizationDetailField"`
 }
 
 var ErrNoToolIntegrations = errors.New("Resource Server does not advertise native tool integrations")
@@ -235,7 +243,9 @@ func (c *Client) ToolIntegrations(ctx context.Context, server ResourceServer) ([
 		return nil, fmt.Errorf("%w: %q", ErrNoToolIntegrations, server.CommandName)
 	}
 	for _, integration := range document.ToolIntegrations {
-		if integration.ID == "" || integration.Protocol == "" || len(integration.Executables) == 0 {
+		selector := integration.ContextSelector
+		if integration.ID == "" || integration.Protocol == "" || len(integration.Executables) == 0 ||
+			selector != nil && (selector.Target == "" || selector.AuthorizationDetailField == "") {
 			return nil, fmt.Errorf("Resource Server %q advertises an invalid native tool integration", server.CommandName)
 		}
 	}
