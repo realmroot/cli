@@ -253,3 +253,40 @@ func TestResolveExecContextUsesTheContextThatCoversTheCommandTarget(t *testing.T
 		t.Fatalf("ungranted error = %v, want %s", err, want)
 	}
 }
+
+func TestResolveContextKeepsASelectionWhoseCatalogContextWasEnriched(t *testing.T) {
+	// [spec: cli/enriched-context-credentials]
+	t.Setenv("REALMROOT_STATE_DIR", t.TempDir())
+	service, err := agent.NewService("https://id.example.com", http.DefaultClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := catalog.ResourceServer{CommandName: "github", ResourceURL: "https://api.example.com", ConnectionStatus: "connected"}
+	stored := map[string]any{"type": "installation", "installation_id": "1", "account_login": "saltbo"}
+	if err := service.StoreContext(server.ResourceURL, []map[string]any{stored}); err != nil {
+		t.Fatal(err)
+	}
+	enriched := catalog.AuthorizationDetail{ID: "ctx_saltbo", Name: "saltbo",
+		AuthorizationDetail: map[string]any{"type": "installation", "installation_id": "1", "account_login": "saltbo", "identifier": "saltbo"}}
+	other := catalog.AuthorizationDetail{ID: "ctx_other", Name: "other",
+		AuthorizationDetail: map[string]any{"type": "installation", "installation_id": "2", "account_login": "other", "identifier": "other"}}
+	details := []catalog.AuthorizationDetail{other, enriched}
+
+	selected, err := (&App{}).resolveContext(service, server, details, "")
+	if err != nil || !sameDetails(enriched.AuthorizationDetail, selected) {
+		t.Fatalf("selected = %#v, %v", selected, err)
+	}
+	if items := listContexts(details, []map[string]any{stored}); items[0].Current || !items[1].Current {
+		t.Fatalf("current flags = %#v", items)
+	}
+
+	changed := enriched
+	changed.AuthorizationDetail = map[string]any{"type": "installation", "installation_id": "3", "account_login": "saltbo", "identifier": "saltbo"}
+	if _, err := (&App{}).resolveContext(service, server, []catalog.AuthorizationDetail{other, changed}, ""); err == nil {
+		t.Fatal("a Context whose stored member changed must not stay selected")
+	}
+}
+
+func sameDetails(detail map[string]any, selected []map[string]any) bool {
+	return len(selected) == 1 && reflect.DeepEqual(detail, selected[0])
+}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -291,15 +292,9 @@ func acceptCredentialOfferWithReference(
 	if reference.state.CredentialSources == nil {
 		reference.state.CredentialSources = make(map[string]credentialSource)
 	}
-	credentialSourceReference := ""
-	for candidateReference, source := range reference.state.CredentialSources {
-		if source.ResourceIndicator == credential.ResourceIndicator &&
-			sameAuthorizationDetails(source.AuthorizationDetails, credential.AuthorizationDetails) {
-			if credentialSourceReference != "" {
-				return plugin.ResponseMiddlewareOutput{}, "", errors.New("multiple credential sources exist for the same Resource")
-			}
-			credentialSourceReference = candidateReference
-		}
+	credentialSourceReference, err := sourceReferenceForOffer(reference.state.CredentialSources, credential)
+	if err != nil {
+		return plugin.ResponseMiddlewareOutput{}, "", err
 	}
 	if credentialSourceReference == "" {
 		credentialSourceReference, err = references()
@@ -319,6 +314,7 @@ func acceptCredentialOfferWithReference(
 		}
 	} else {
 		source := reference.state.CredentialSources[credentialSourceReference]
+		source.AuthorizationDetails = append([]map[string]any{}, credential.AuthorizationDetails...)
 		source.Credential = &credential
 		reference.state.CredentialSources[credentialSourceReference] = source
 	}
@@ -331,6 +327,32 @@ func acceptCredentialOfferWithReference(
 		"authorizationDetails": credential.AuthorizationDetails,
 		"scopes":               offer.Scopes,
 	}}}, credentialSourceReference, nil
+}
+
+// sourceReferenceForOffer finds the credential source an offer replaces: the one
+// whose stored authorization details the offered details describe, so an offer for
+// an enriched Context updates its source instead of adding a second one.
+func sourceReferenceForOffer(sources map[string]credentialSource, credential dpopCredential) (string, error) {
+	references := make([]string, 0, len(sources))
+	for reference, source := range sources {
+		if source.ResourceIndicator == credential.ResourceIndicator {
+			references = append(references, reference)
+		}
+	}
+	sort.Strings(references)
+	stored := make([][]map[string]any, 0, len(references))
+	for _, reference := range references {
+		stored = append(stored, sources[reference].AuthorizationDetails)
+	}
+	if index := MatchStoredDetails(credential.AuthorizationDetails, stored); index >= 0 {
+		return references[index], nil
+	}
+	for _, details := range stored {
+		if DescribesStoredDetails(credential.AuthorizationDetails, details) {
+			return "", errors.New("multiple credential sources exist for the same Resource")
+		}
+	}
+	return "", nil
 }
 
 func stateForInteractiveResource(states agentStateFinder, origin string, agentID string) (agentState, error) {

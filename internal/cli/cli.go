@@ -663,11 +663,9 @@ func (a *App) showResourceServer(ctx context.Context, service *agent.Service, cl
 		effectiveSelected = []map[string]any{detail.AuthorizationDetail}
 		effectiveDetail = &detail
 	} else {
-		for index := range details {
-			if sameDetails(details[index].AuthorizationDetail, effectiveSelected) {
-				effectiveDetail = &details[index]
-				break
-			}
+		if index := selectedContextIndex(details, effectiveSelected); index >= 0 {
+			effectiveSelected = []map[string]any{details[index].AuthorizationDetail}
+			effectiveDetail = &details[index]
 		}
 		if effectiveDetail == nil && len(details) == 1 {
 			effectiveSelected = []map[string]any{details[0].AuthorizationDetail}

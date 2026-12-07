@@ -375,7 +375,7 @@ func issueTargetCredential(
 	}
 	token.DPoPNonce = nonce
 	if token.TokenType != "DPoP" || token.AccessToken == "" || token.ResourceIndicator != offer.ResourceIndicator ||
-		!sameAuthorizationDetails(token.AuthorizationDetails, offer.AuthorizationDetails) || !token.ExpiresAt.After(time.Now()) ||
+		!DescribesStoredDetails(token.AuthorizationDetails, offer.AuthorizationDetails) || !token.ExpiresAt.After(time.Now()) ||
 		len(token.Scopes) == 0 {
 		return targetTokenResponse{}, errors.New("Realmroot returned an invalid target API access token")
 	}

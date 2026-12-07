@@ -191,6 +191,15 @@ Feature: Realmroot Toolbox command line
     And without either it directs the controller to Realmroot Connections, and "--context" still overrides the selection
     But a Resource Server that advertises no Context selector keeps using the default Context
 
+  @journey:enriched-context-credentials @entrypoint:exec
+  Scenario: Keep stored authority when an authorization server enriches a Context
+    Given the Agent stored a selected Context and its credential with the authorization detail it was granted
+    And the authorization server now returns that Context's detail with an additional member
+    When the Agent runs a native command, a generated operation, or a new access offer arrives for that Context
+    Then the stored selection and credential still belong to that Context, because every member they store is unchanged
+    And a new offer replaces that Context's credential instead of adding a second one
+    But a detail in which a stored member changed is a different Context
+
   @journey:cloudflare-native-tool @entrypoint:exec
   Scenario: Use Cloudflare CLIs as the stable Agent
     Given Cloudflare advertises Wrangler and cf integrations
