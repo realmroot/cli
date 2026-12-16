@@ -3,7 +3,10 @@ package execution
 import (
 	"compress/gzip"
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -280,4 +283,47 @@ func (s *fakeSource) Describe(_ context.Context, _, _, _, _ string, scopes []str
 
 func (s *fakeSource) Issue(_ context.Context, _, _, _, _, _ string, scopes []string) (restish.DPoPIssuedCredential, error) {
 	return restish.DPoPIssuedCredential{AccessToken: "resource-token", TokenType: "DPoP", ExpiresAt: time.Now().Add(time.Hour), Resource: s.resource, Scopes: scopes}, nil
+}
+
+type failingSource struct{ fakeSource }
+
+func (s *failingSource) Issue(context.Context, string, string, string, string, string, []string) (restish.DPoPIssuedCredential, error) {
+	return restish.DPoPIssuedCredential{}, errors.New("Realmroot credential HTTP 403: Approved Entitlements changed before token issuance.")
+}
+
+func TestGitHubSocketReportsCredentialFailuresAsGitHubErrors(t *testing.T) {
+	// [spec: cli/github-native-tool-errors]
+	t.Parallel()
+	upstream := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
+		t.Error("a request without a credential reached the Resource Server")
+	}))
+	defer upstream.Close()
+	broker, err := NewBroker(upstream.URL, "rrcs_reference", []string{"contents:read"}, &failingSource{fakeSource{resource: upstream.URL}}, nil, upstream.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer broker.Close()
+	socket, err := broker.StartGitHubSocket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	}}}
+	request, _ := http.NewRequest(http.MethodGet, "http://api.github.com/user", nil)
+	request.Header.Set("Authorization", "token "+broker.SessionToken())
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var body struct {
+		Message string `json:"message"`
+	}
+	if response.StatusCode != http.StatusBadGateway || !strings.HasPrefix(response.Header.Get("Content-Type"), "application/json") {
+		t.Fatalf("status = %d, content type = %q", response.StatusCode, response.Header.Get("Content-Type"))
+	}
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil || !strings.Contains(body.Message, "Approved Entitlements changed before token issuance.") {
+		t.Fatalf("message = %q, decode error = %v", body.Message, err)
+	}
 }

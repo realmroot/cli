@@ -74,7 +74,7 @@ func (b *Broker) StartTCP(mapPath func(*http.Request) (string, error), authorize
 		return "", err
 	}
 	b.listener = listener
-	b.serve(http.HandlerFunc(b.handler(mapPath, authorize)))
+	b.serve(http.HandlerFunc(b.handler(mapPath, authorize, http.Error)))
 	return "http://" + listener.Addr().String(), nil
 }
 
@@ -117,7 +117,7 @@ func (b *Broker) StartGitHubSocket() (string, error) {
 			value = strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer ")
 		}
 		return value == b.sessionToken
-	})))
+	}, githubError)))
 	return socket, nil
 }
 
@@ -146,25 +146,29 @@ func (b *Broker) serve(handler http.Handler, listeners ...net.Listener) {
 	go func() { _ = b.server.Serve(listener) }()
 }
 
-func (b *Broker) handler(mapPath func(*http.Request) (string, error), authorize func(*http.Request) bool) http.HandlerFunc {
+func (b *Broker) handler(
+	mapPath func(*http.Request) (string, error),
+	authorize func(*http.Request) bool,
+	writeError func(http.ResponseWriter, string, int),
+) http.HandlerFunc {
 	return func(response http.ResponseWriter, request *http.Request) {
 		if !authorize(request) {
-			http.Error(response, "unauthorized", http.StatusUnauthorized)
+			writeError(response, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 		path, err := mapPath(request)
 		if err != nil {
-			http.Error(response, err.Error(), http.StatusBadRequest)
+			writeError(response, err.Error(), http.StatusBadRequest)
 			return
 		}
 		target, err := url.Parse(b.resource + path)
 		if err != nil {
-			http.Error(response, "invalid upstream target", http.StatusBadGateway)
+			writeError(response, "invalid upstream target", http.StatusBadGateway)
 			return
 		}
 		result, err := b.realmrootRequest(request, target.String())
 		if err != nil {
-			http.Error(response, err.Error(), http.StatusBadGateway)
+			writeError(response, err.Error(), http.StatusBadGateway)
 			return
 		}
 		defer result.Body.Close()
@@ -404,6 +408,14 @@ func cloudflareAssetUploadAccount(path string) (string, bool) {
 		return parts[3], parts[3] != "" && (len(parts) == 7 || parts[7] != "")
 	}
 	return "", false
+}
+
+// githubError answers in GitHub's error body, which GitHub CLI parses for the message it reports.
+func githubError(response http.ResponseWriter, message string, status int) {
+	response.Header().Set("Content-Type", "application/json; charset=utf-8")
+	response.Header().Set("X-Content-Type-Options", "nosniff")
+	response.WriteHeader(status)
+	_ = json.NewEncoder(response).Encode(map[string]string{"message": message})
 }
 
 func writeResponse(response http.ResponseWriter, result *http.Response) {

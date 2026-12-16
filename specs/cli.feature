@@ -175,6 +175,13 @@ Feature: Realmroot Toolbox command line
     Then GitHub API, GraphQL, clone, fetch, pull, and push traffic is routed through the GitHub Resource Server
     And local commits derive stable name and email from the immutable Agent username without changing global Git configuration
 
+  @journey:github-native-tool-errors @entrypoint:exec
+  Scenario: Show why a GitHub CLI request failed before it reached GitHub
+    Given the Agent runs GitHub CLI through "realmroot exec github"
+    When Toolbox cannot obtain a credential for the request
+    Then GitHub CLI reports Realmroot's error text as the failed request's message
+    And it does not report a JSON parse error
+
   @journey:native-tool-target-context @entrypoint:exec
   Scenario: Select the Context that covers the native command's target
     Given the Agent has authority in several GitHub Contexts and one of them is the default
