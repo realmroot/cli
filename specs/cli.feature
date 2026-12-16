@@ -215,6 +215,8 @@ Feature: Realmroot Toolbox command line
     Then Cloudflare API traffic is routed through the Cloudflare Resource Server
     And existing Cloudflare credentials are removed from the child environment
     And Cloudflare asset-upload credentials remain process-local and are accepted only for their matching upload session
+    And "wrangler", "cf", "pnpm wrangler", "pnpm exec wrangler", "pnpm dlx wrangler", "npx wrangler", and "npx wrangler@<version>" run with the Agent credential
+    But other pnpm and npx commands stay refused
 
   @journey:server-access-error @entrypoint:agent-request
   Scenario: Preserve the server decision when requesting authority

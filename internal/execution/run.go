@@ -225,11 +225,10 @@ func matchIntegration(integrations []catalog.ToolIntegration, command []string) 
 	executable := filepath.Base(command[0])
 	for _, integration := range integrations {
 		for _, candidate := range integration.Executables {
-			commandPrefix := nativeCommandPrefix(integration, candidate)
-			if executable != commandPrefix[0] {
+			if executable != filepath.Base(candidate) {
 				continue
 			}
-			if len(commandPrefix) == 2 && (len(command) < 2 || filepath.Base(command[1]) != commandPrefix[1]) {
+			if target := wrapperTarget(integration, candidate); target != "" && !commandRunsWrappedExecutable(command, executable, target) {
 				continue
 			}
 			return integration, true
@@ -249,10 +248,45 @@ func NativeCommands(integrations []catalog.ToolIntegration) []string {
 }
 
 func nativeCommandPrefix(integration catalog.ToolIntegration, executable string) []string {
-	if (executable == "npx" || executable == "pnpm") && (integration.ID == "wrangler" || integration.ID == "cf") {
-		return []string{executable, integration.ID}
+	if target := wrapperTarget(integration, executable); target != "" {
+		return []string{executable, target}
 	}
 	return []string{executable}
+}
+
+// wrapperTarget returns the package a pnpm or npx executable is advertised to
+// run on behalf of the integration, or "" when the executable is not a
+// package-manager wrapper.
+func wrapperTarget(integration catalog.ToolIntegration, executable string) string {
+	if (executable == "npx" || executable == "pnpm") && (integration.ID == "wrangler" || integration.ID == "cf") {
+		return integration.ID
+	}
+	return ""
+}
+
+// commandRunsWrappedExecutable reports whether command invokes target through
+// the pnpm or npx wrapper. pnpm reaches its target directly or through the
+// "exec" and "dlx" subcommands; npx reaches it directly or with a "@version"
+// suffix.
+func commandRunsWrappedExecutable(command []string, wrapper, target string) bool {
+	if len(command) < 2 {
+		return false
+	}
+	next := filepath.Base(command[1])
+	switch wrapper {
+	case "pnpm":
+		if next == target {
+			return true
+		}
+		if (next == "exec" || next == "dlx") && len(command) >= 3 && filepath.Base(command[2]) == target {
+			return true
+		}
+	case "npx":
+		if next == target || (strings.HasPrefix(next, target+"@") && len(next) > len(target)+1) {
+			return true
+		}
+	}
+	return false
 }
 
 func cleanEnvironment(values []string, removed []string) []string {
