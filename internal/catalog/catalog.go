@@ -90,8 +90,9 @@ type AgentSkillsIndex struct {
 }
 
 type Client struct {
-	api   *realmrootapi.ClientWithResponses
-	agent *agent.Service
+	api          *realmrootapi.ClientWithResponses
+	agent        *agent.Service
+	authenticate func(context.Context, *http.Request, []string) error
 }
 
 func New(service *agent.Service, httpClient realmrootapi.HttpRequestDoer) (*Client, error) {
@@ -99,7 +100,7 @@ func New(service *agent.Service, httpClient realmrootapi.HttpRequestDoer) (*Clie
 	if err != nil {
 		return nil, err
 	}
-	return &Client{api: api, agent: service}, nil
+	return &Client{api: api, agent: service, authenticate: service.Authenticate}, nil
 }
 
 func (c *Client) List(ctx context.Context) ([]ResourceServer, error) {
@@ -180,13 +181,29 @@ func (c *Client) AuthorizationDetails(ctx context.Context, server ResourceServer
 	page, pageSize := 1, 100
 	result := make([]AuthorizationDetail, 0)
 	for {
-		response, err := c.api.ListResourceServerAuthorizationDetailsWithResponse(ctx, server.ID,
-			&realmrootapi.ListResourceServerAuthorizationDetailsParams{Page: &page, PageSize: &pageSize}, c.editor("authorization-details:read"))
+		var response *realmrootapi.ListResourceServerAuthorizationDetailsResponse
+		err := agent.RetryProviderRefresh(ctx, func() error {
+			var requestErr error
+			response, requestErr = c.api.ListResourceServerAuthorizationDetailsWithResponse(ctx, server.ID,
+				&realmrootapi.ListResourceServerAuthorizationDetailsParams{Page: &page, PageSize: &pageSize}, c.editor("authorization-details:read"))
+			if requestErr != nil {
+				return fmt.Errorf("list Resource Server authorization details: %w", requestErr)
+			}
+			if response.JSON200 == nil {
+				return &agent.HTTPResponseError{
+					StatusCode: response.StatusCode(),
+					Header:     response.HTTPResponse.Header,
+					Body:       strings.TrimSpace(string(response.Body)),
+				}
+			}
+			return nil
+		})
 		if err != nil {
-			return nil, fmt.Errorf("list Resource Server authorization details: %w", err)
-		}
-		if response.JSON200 == nil {
-			return nil, responseError("list Resource Server authorization details", response.StatusCode(), response.Body)
+			var responseErr *agent.HTTPResponseError
+			if errors.As(err, &responseErr) {
+				return nil, responseError("list Resource Server authorization details", responseErr.StatusCode, []byte(responseErr.Body))
+			}
+			return nil, err
 		}
 		for _, item := range response.JSON200.Items {
 			id := ""
@@ -374,7 +391,7 @@ func (c *Client) RestishConfig(ctx context.Context) (*restish.Config, []Resource
 
 func (c *Client) editor(scopes ...string) realmrootapi.RequestEditorFn {
 	return func(ctx context.Context, request *http.Request) error {
-		return c.agent.Authenticate(ctx, request, scopes)
+		return c.authenticate(ctx, request, scopes)
 	}
 }
 

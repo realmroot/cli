@@ -237,3 +237,152 @@ func TestAgentSkillsRejectsInvalidDigest(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+func newAuthorizationDetailsTestClient(t *testing.T, handler http.HandlerFunc) *Client {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	service, err := agent.NewService(server.URL, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := New(service, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.authenticate = func(context.Context, *http.Request, []string) error { return nil }
+	return client
+}
+
+func TestAuthorizationDetailsRetriesConcurrentProviderRefresh(t *testing.T) {
+	// [spec: cli/context-resolution-retry]
+	t.Parallel()
+	requests := 0
+	client := newAuthorizationDetailsTestClient(t, func(response http.ResponseWriter, request *http.Request) {
+		requests++
+		if request.Method != http.MethodGet || request.URL.Path != "/api/resource-servers/github/authorization-details" {
+			t.Fatalf("request = %s %s", request.Method, request.URL.Path)
+		}
+		response.Header().Set("content-type", "application/json")
+		if requests == 1 {
+			response.Header().Set("retry-after", "1")
+			response.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = response.Write([]byte(`{"error":"temporarily_unavailable","error_description":"Provider credential refresh is already in progress."}`))
+			return
+		}
+		_, _ = response.Write([]byte(`{"items":[{"id":"ctx-1","name":"work","description":"Work account","authorizationDetail":{"type":"account","identifier":"work"},"accountAuthorizationStatus":"authorized","authorizedScopes":["repo:read"],"requestableScopes":["repo:write"],"metadata":{"owner":"work"}}],"pagination":{"page":1,"pageSize":100,"totalItems":1,"totalPages":1}}`))
+	})
+
+	details, err := client.AuthorizationDetails(context.Background(), ResourceServer{ID: "github", CommandName: "github"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requests != 2 {
+		t.Fatalf("requests = %d, want 2", requests)
+	}
+	if len(details) != 1 || details[0].ID != "ctx-1" || details[0].Name != "work" ||
+		details[0].AuthorizationDetail["identifier"] != "work" ||
+		!sameStringSlice(details[0].AuthorizedScopes, []string{"repo:read"}) ||
+		!sameStringSlice(details[0].RequestableScopes, []string{"repo:write"}) {
+		t.Fatalf("details = %#v", details)
+	}
+}
+
+func TestAuthorizationDetailsGivesUpAfterBoundedTemporaryUnavailableAttempts(t *testing.T) {
+	// [spec: cli/context-resolution-retry]
+	t.Parallel()
+	requests := 0
+	client := newAuthorizationDetailsTestClient(t, func(response http.ResponseWriter, _ *http.Request) {
+		requests++
+		response.Header().Set("content-type", "application/json")
+		response.Header().Set("retry-after", "1")
+		response.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = response.Write([]byte(`{"error":"temporarily_unavailable","error_description":"Provider credential refresh is already in progress."}`))
+	})
+
+	_, err := client.AuthorizationDetails(context.Background(), ResourceServer{ID: "github", CommandName: "github"})
+	if err == nil {
+		t.Fatal("authorization details unexpectedly succeeded")
+	}
+	if requests != 3 {
+		t.Fatalf("requests = %d, want 3", requests)
+	}
+	want := `list Resource Server authorization details: HTTP 503: {"error":"temporarily_unavailable","error_description":"Provider credential refresh is already in progress."}`
+	if err.Error() != want {
+		t.Fatalf("error = %q, want %q", err, want)
+	}
+}
+
+func TestAuthorizationDetailsDoesNotRetryOtherErrors(t *testing.T) {
+	// [spec: cli/context-resolution-retry]
+	t.Parallel()
+	for name, test := range map[string]struct {
+		status int
+		body   string
+	}{
+		"bad request":       {status: http.StatusBadRequest, body: `{"error":"invalid_request"}`},
+		"forbidden":         {status: http.StatusForbidden, body: `{"error":{"code":"forbidden","message":"forbidden"}}`},
+		"other unavailable": {status: http.StatusServiceUnavailable, body: `{"error":"unavailable"}`},
+		"plain unavailable": {status: http.StatusServiceUnavailable, body: `unavailable`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			requests := 0
+			client := newAuthorizationDetailsTestClient(t, func(response http.ResponseWriter, _ *http.Request) {
+				requests++
+				response.Header().Set("content-type", "application/json")
+				response.Header().Set("retry-after", "1")
+				response.WriteHeader(test.status)
+				_, _ = response.Write([]byte(test.body))
+			})
+
+			_, err := client.AuthorizationDetails(context.Background(), ResourceServer{ID: "github", CommandName: "github"})
+			if err == nil {
+				t.Fatal("authorization details unexpectedly succeeded")
+			}
+			if requests != 1 {
+				t.Fatalf("requests = %d, want 1", requests)
+			}
+			want := fmt.Sprintf("list Resource Server authorization details: HTTP %d: %s", test.status, test.body)
+			if err.Error() != want {
+				t.Fatalf("error = %q, want %q", err, want)
+			}
+		})
+	}
+}
+
+func TestAuthorizationDetailsStopsWaitingWhenContextIsCancelled(t *testing.T) {
+	// [spec: cli/context-resolution-retry]
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	requests := 0
+	client := newAuthorizationDetailsTestClient(t, func(response http.ResponseWriter, _ *http.Request) {
+		requests++
+		cancel()
+		response.Header().Set("content-type", "application/json")
+		response.Header().Set("retry-after", "1")
+		response.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = response.Write([]byte(`{"error":"temporarily_unavailable"}`))
+	})
+
+	_, err := client.AuthorizationDetails(ctx, ResourceServer{ID: "github", CommandName: "github"})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+	if requests != 1 {
+		t.Fatalf("requests = %d, want 1", requests)
+	}
+}
+
+func sameStringSlice(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if left[index] != right[index] {
+			return false
+		}
+	}
+	return true
+}
