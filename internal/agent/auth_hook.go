@@ -772,7 +772,7 @@ func requestJSONHeadersResponse(
 		return nil, fmt.Errorf("read Realmroot response: %w", err)
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, &httpResponseError{
+		return nil, &HTTPResponseError{
 			StatusCode: response.StatusCode,
 			Header:     response.Header.Clone(),
 			Body:       strings.TrimSpace(string(encoded)),
@@ -826,7 +826,7 @@ func requestFormHeadersResponse(
 		return nil, fmt.Errorf("read Realmroot OAuth response: %w", err)
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, &httpResponseError{
+		return nil, &HTTPResponseError{
 			StatusCode: response.StatusCode,
 			Header:     response.Header.Clone(),
 			Body:       strings.TrimSpace(string(encoded)),
@@ -838,13 +838,13 @@ func requestFormHeadersResponse(
 	return response.Header.Clone(), nil
 }
 
-type httpResponseError struct {
+type HTTPResponseError struct {
 	StatusCode int
 	Header     http.Header
 	Body       string
 }
 
-func (e *httpResponseError) Error() string {
+func (e *HTTPResponseError) Error() string {
 	return fmt.Sprintf("Realmroot returned HTTP %d: %s", e.StatusCode, e.Body)
 }
 

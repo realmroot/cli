@@ -51,7 +51,7 @@ type dpopNonceChallenge struct{ nonce string }
 type targetCredentialIssueError struct{ err error }
 
 func (e *targetCredentialIssueError) Error() string {
-	var responseErr *httpResponseError
+	var responseErr *HTTPResponseError
 	if errors.As(e.err, &responseErr) {
 		var problem struct {
 			Detail           string `json:"detail"`
@@ -389,7 +389,10 @@ func requestTargetCredential(
 	offer dpopCredential,
 	targetProof string,
 ) (targetTokenResponse, http.Header, error) {
-	for attempt := 0; ; attempt++ {
+	var token targetTokenResponse
+	var responseHeaders http.Header
+	err := RetryProviderRefresh(ctx, func() error {
+		token = targetTokenResponse{}
 		requestProof, err := signDPoPProof(
 			protocol.PrivateKey,
 			http.MethodPost,
@@ -398,10 +401,9 @@ func requestTargetCredential(
 			time.Now(),
 		)
 		if err != nil {
-			return targetTokenResponse{}, nil, err
+			return err
 		}
-		var token targetTokenResponse
-		responseHeaders, err := requestJSONHeadersResponse(
+		responseHeaders, err = requestJSONHeadersResponse(
 			ctx,
 			client,
 			http.MethodPost,
@@ -413,27 +415,42 @@ func requestTargetCredential(
 			map[string]any{"proof": map[string]any{"type": "dpop+jwt", "value": targetProof}},
 			&token,
 		)
-		if err == nil {
-			return token, responseHeaders, nil
-		}
-		if attempt >= 2 || !providerRefreshInProgress(err) {
-			return targetTokenResponse{}, nil, err
+		return err
+	})
+	if err != nil {
+		return targetTokenResponse{}, nil, err
+	}
+	return token, responseHeaders, nil
+}
+
+func RetryProviderRefresh(ctx context.Context, operation func() error) error {
+	for attempt := 0; ; attempt++ {
+		err := operation()
+		if err == nil || attempt >= 2 || !providerRefreshInProgress(err) {
+			return err
 		}
 		if err := waitForCredentialRetry(ctx, time.Second); err != nil {
-			return targetTokenResponse{}, nil, err
+			return err
 		}
 	}
 }
 
 func providerRefreshInProgress(err error) bool {
-	var responseErr *httpResponseError
-	if !errors.As(err, &responseErr) || responseErr.StatusCode != http.StatusServiceUnavailable {
+	var responseErr *HTTPResponseError
+	if !errors.As(err, &responseErr) {
 		return false
 	}
-	var body struct {
+	return ProviderRefreshInProgress(responseErr.StatusCode, responseErr.Body)
+}
+
+func ProviderRefreshInProgress(statusCode int, body string) bool {
+	if statusCode != http.StatusServiceUnavailable {
+		return false
+	}
+	var problem struct {
 		Error string `json:"error"`
 	}
-	return json.Unmarshal([]byte(responseErr.Body), &body) == nil && body.Error == "temporarily_unavailable"
+	return json.Unmarshal([]byte(body), &problem) == nil && problem.Error == "temporarily_unavailable"
 }
 
 func waitForCredentialRetry(ctx context.Context, duration time.Duration) error {
@@ -458,7 +475,7 @@ func reusableInternalProtocolCredential(state agentState, requiredScopes []strin
 }
 
 func realmrootDPoPNonceChallenge(err error) (*dpopNonceChallenge, bool) {
-	var responseErr *httpResponseError
+	var responseErr *HTTPResponseError
 	if !errors.As(err, &responseErr) || responseErr.StatusCode != http.StatusBadRequest {
 		return nil, false
 	}

@@ -218,6 +218,15 @@ Feature: Realmroot Toolbox command line
     And "wrangler", "cf", "pnpm wrangler", "pnpm exec wrangler", "pnpm dlx wrangler", "npx wrangler", and "npx wrangler@<version>" run with the Agent credential
     But other pnpm and npx commands stay refused
 
+  @journey:context-resolution-retry @entrypoint:exec
+  Scenario: Retry context resolution while a provider credential refreshes
+    Given a provider credential refresh is already in progress
+    When Realmroot answers a catalog request with a temporary unavailability error
+    Then Toolbox retries that request a bounded number of times
+    And the command succeeds when a retry no longer conflicts
+    But other errors are reported without retry
+    And cancelling the command while it waits stops promptly
+
   @journey:server-access-error @entrypoint:agent-request
   Scenario: Preserve the server decision when requesting authority
     When the Agent requests scopes in a selected Context
